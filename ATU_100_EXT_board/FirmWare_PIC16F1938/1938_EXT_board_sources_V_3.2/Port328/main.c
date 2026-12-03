@@ -1,3 +1,7 @@
+#ifndef F_CPU
+#define F_CPU 1000000UL
+#endif
+
 #include <avr/io.h>
 #include <avr/eeprom.h>
 #include <avr/wdt.h>
@@ -22,7 +26,6 @@ static uint8_t Auto_mem = 0;
 static uint8_t cap_mem = 0;
 static uint8_t ind_mem = 0;
 static uint8_t SW_mem = 0;
-static uint8_t Overload = 0;
 
 static int16_t SWR = 0;
 static int16_t PWR = 0;
