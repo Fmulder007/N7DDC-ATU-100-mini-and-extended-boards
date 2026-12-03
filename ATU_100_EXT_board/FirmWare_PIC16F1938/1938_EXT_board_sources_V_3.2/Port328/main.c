@@ -97,8 +97,13 @@ static void tx_request(uint8_t active)
 static void board_init(void)
 {
     /* Сначала безопасные уровни, затем направление выводов. */
+#if RELAY_ACTIVE_LOW
+    PORTB = LED_GREEN_BIT | L_RELAY_MASK | SW_BIT;
+    PORTD = LED_RED_BIT | BUTTON_BIT | C_RELAY_MASK;
+#else
     PORTB = LED_GREEN_BIT;
     PORTD = LED_RED_BIT | BUTTON_BIT;
+#endif
     PORTC = TX_N_BIT;
 
     DDRB = 0xFF;
@@ -140,9 +145,10 @@ static uint16_t get_reverse(void)
 static uint16_t get_forward(void)
 {
     uint16_t raw = adc_read_raw(ADC_FWD_CHANNEL);
-    Overload = (((uint32_t)raw * ADC_VCC_MV) >=
-                ((uint32_t)ADC_OVERLOAD_MV * 1023UL)) ? 1 : 0;
-    return adc_read_pic_scale(ADC_FWD_CHANNEL);
+    uint32_t scaled = ((uint32_t)raw * ADC_VCC_MV + 512UL) / 1024UL;
+
+    if (scaled > 65535UL) scaled = 65535UL;
+    return (uint16_t)scaled;
 }
 
 static uint16_t correction(uint16_t input)
