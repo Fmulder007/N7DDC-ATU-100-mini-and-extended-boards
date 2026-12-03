@@ -9,7 +9,6 @@
 
 /* Измерительный тракт */
 #define ADC_VCC_MV             5000UL
-#define ADC_OVERLOAD_MV        4000UL
 
 /* Релейные выходы */
 #define RELAY_ACTIVE_LOW       0
