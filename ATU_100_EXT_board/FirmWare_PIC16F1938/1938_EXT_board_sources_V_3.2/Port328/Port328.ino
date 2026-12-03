@@ -21,11 +21,6 @@ static uint8_t L_mult = 2;
 static uint8_t C_mult = 2;
 static uint8_t Auto = 0;
 static uint8_t Soft_tune = 0;
-static uint8_t Bypas = 0;
-static uint8_t Auto_mem = 0;
-static uint8_t cap_mem = 0;
-static uint8_t ind_mem = 0;
-static uint8_t SW_mem = 0;
 
 static int16_t SWR = 0;
 static int16_t PWR = 0;
@@ -51,12 +46,6 @@ static void delay_ms(uint16_t ms)
 static uint8_t button_is_pressed(void)
 {
     return (PIND & BUTTON_BIT) == 0;
-}
-
-static void wait_button_release(void)
-{
-    while (button_is_pressed()) delay_ms(10);
-    delay_ms(BUTTON_DEBOUNCE_MS);
 }
 
 static void led_set(uint8_t green, uint8_t red)
@@ -164,6 +153,7 @@ static uint16_t correction(uint16_t input)
     else if (input <= 5862) input += 648;
     else if (input <= 7146) input += 743;
     else if (input <= 8502) input += 800;
+    else if (input <= 10500) input += 840;
     else input += 860;
     return input;
 }
@@ -216,13 +206,6 @@ static void get_swr(void)
     while ((PWR < min_for_start) ||
            ((PWR > max_for_start) && (max_for_start > 0))) {
         wdt_reset();
-
-        /* Нажатие во время ожидания RF отменяет текущую настройку. */
-        if (button_is_pressed()) {
-            wait_button_release();
-            SWR = 0;
-            return;
-        }
 
         get_pwr();
         if (p_cnt != 100) {
@@ -555,34 +538,6 @@ static void load_match(void)
 
 }
 
-static void bypass_toggle(void)
-{
-    if (!Bypas) {
-        cap_mem = cap;
-        ind_mem = ind;
-        SW_mem = SW;
-        Auto_mem = Auto;
-
-        cap = 0;
-        ind = L_INVERT ? L_RELAY_MASK : 0;
-        SW = 1;
-        set_ind(ind);
-        set_cap(cap);
-        set_sw(SW);
-        Auto = 0;
-        Bypas = 1;
-    } else {
-        Bypas = 0;
-        cap = cap_mem;
-        ind = ind_mem;
-        SW = SW_mem;
-        set_cap(cap);
-        set_ind(ind);
-        set_sw(SW);
-        Auto = Auto_mem;
-    }
-}
-
 static uint16_t read_button_press_ms(void)
 {
     uint16_t elapsed = 0;
@@ -600,8 +555,6 @@ static uint16_t read_button_press_ms(void)
 
 static void tune_command(void)
 {
-    if (Bypas) bypass_toggle();
-
     tx_request(1);
     delay_ms(250);
     tune();
@@ -613,30 +566,18 @@ static void tune_command(void)
 
 static void button_task(void)
 {
-    uint16_t first;
-    uint16_t second;
+    uint16_t press_ms;
 
     if (!button_is_pressed()) return;
 
-    first = read_button_press_ms();
-    if (first == 0) return;
+    press_ms = read_button_press_ms();
+    if (press_ms == 0) return;
 
-    if (first >= BUTTON_LONG_MS) {
+    if (press_ms >= BUTTON_LONG_MS) {
         tune_command();
-        return;
-    }
-
-    delay_ms(BUTTON_DOUBLE_MS);
-    if (button_is_pressed()) {
-        second = read_button_press_ms();
-        if (second >= BUTTON_LONG_MS) {
-            tune_command();
-        } else if (second != 0) {
-            Auto = Auto ? 0 : 1;
-            eeprom_update_byte((uint8_t *)(uintptr_t)2, Auto);
-        }
     } else {
-        bypass_toggle();
+        atu_reset();
+        save_match();
     }
 }
 
@@ -654,6 +595,11 @@ static void power_measure_cycle(void)
             swr_fixed = SWR;
         }
         delay_ms(3);
+
+        if (button_is_pressed()) {
+            button_task();
+            return;
+        }
     }
 
     if (peak_power >= 100)
@@ -684,10 +630,9 @@ int main(void)
 
     for (;;) {
         wdt_reset();
-        button_task();
         power_measure_cycle();
 
-        if (Soft_tune && !Bypas) {
+        if (Soft_tune) {
             Soft_tune = 0;
             tune_command();
         }

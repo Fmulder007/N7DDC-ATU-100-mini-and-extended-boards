@@ -7,6 +7,10 @@
 
 #include <avr/io.h>
 
+/* Каналы измерения: 0 = ADC0/PC0, 1 = ADC1/PC1 и т.д. */
+#define ADC_FWD_CHANNEL        0
+#define ADC_REV_CHANNEL        1
+
 /* Измерительный тракт */
 #define ADC_VCC_MV             5000UL
 
@@ -34,7 +38,6 @@
 
 /* Времена интерфейса одной кнопки */
 #define BUTTON_DEBOUNCE_MS     25U
-#define BUTTON_DOUBLE_MS       280U
 #define BUTTON_LONG_MS         700U
 
 /* GPIO */
@@ -46,7 +49,4 @@
 #define BUTTON_BIT             _BV(PD7)
 #define TX_N_BIT               _BV(PC2)
 #define TX_P_BIT               _BV(PC3)
-#define ADC_FWD_CHANNEL        0
-#define ADC_REV_CHANNEL        1
-
 #endif
