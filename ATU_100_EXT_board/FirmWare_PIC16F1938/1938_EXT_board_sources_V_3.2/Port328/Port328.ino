@@ -3,6 +3,7 @@
 #endif
 
 #include <avr/io.h>
+#include <avr/interrupt.h>
 #include <avr/wdt.h>
 #include <util/delay.h>
 #include <stdint.h>
@@ -21,6 +22,7 @@
 #define RELAY_ACTIVE_LOW       0
 #define L_INVERT               0
 #define RELAY_DELAY_MS         10U
+#define RELAY_SLEEP_TIMEOUT_SEC 0UL  /* 0 — отключить сон реле */
 
 /* Двухцветный LED */
 #define LED_ACTIVE_LOW         1
@@ -63,6 +65,30 @@ static uint8_t step_ind = 0;
 static uint8_t L_mult = 2;
 static uint8_t C_mult = 2;
 static uint8_t Soft_tune = 0;
+
+#if RELAY_SLEEP_TIMEOUT_SEC > 0UL
+/* Timer1 даёт точный шаг 1 мс для таймаута отключения реле. */
+static volatile uint32_t relay_clock_ms = 0;
+static uint32_t relay_idle_since_ms = 0;
+static uint8_t relays_sleeping = 0;
+
+ISR(TIMER1_COMPA_vect)
+{
+    relay_clock_ms++;
+}
+
+static uint32_t relay_millis(void)
+{
+    uint8_t saved_sreg = SREG;
+    uint32_t value;
+
+    cli();
+    value = relay_clock_ms;
+    SREG = saved_sreg;
+
+    return value;
+}
+#endif
 
 static int16_t SWR = 0;
 static int16_t PWR = 0;
@@ -148,6 +174,18 @@ static void board_init(void)
     DIDR0 = _BV(ADC0D) | _BV(ADC1D);
 
     wdt_enable(WDTO_1S);
+
+#if RELAY_SLEEP_TIMEOUT_SEC > 0UL
+    /* Timer1: CTC, 1 мс при F_CPU=1 МГц и предделителе 8. */
+    TCCR1A = 0;
+    TCCR1B = 0;
+    TCNT1 = 0;
+    OCR1A = (uint16_t)((F_CPU / 8UL / 1000UL) - 1UL);
+    TIFR1 = _BV(OCF1A);
+    TIMSK1 = _BV(OCIE1A);
+    TCCR1B = _BV(WGM12) | _BV(CS11);
+    sei();
+#endif
 }
 
 static uint16_t adc_read_raw(uint8_t channel)
@@ -295,6 +333,37 @@ static void set_sw(uint8_t value)
     else PORTB &= (uint8_t)~SW_BIT;
     delay_ms((uint16_t)Rel_Del);
 }
+
+#if RELAY_SLEEP_TIMEOUT_SEC > 0UL
+static void relay_sleep_wake(void)
+{
+    if (relays_sleeping) {
+        set_ind(ind);
+        set_cap(cap);
+        set_sw(SW);
+        relays_sleeping = 0;
+    }
+
+    relay_idle_since_ms = relay_millis();
+}
+
+static void relay_sleep_check(void)
+{
+    uint32_t now;
+
+    if (relays_sleeping) return;
+
+    now = relay_millis();
+    if ((uint32_t)(now - relay_idle_since_ms) >=
+        (uint32_t)(RELAY_SLEEP_TIMEOUT_SEC * 1000UL)) {
+        /* Физически отключаем реле, не меняя сохранённые значения ind/cap/SW. */
+        set_ind(0);
+        set_cap(0);
+        set_sw(0);
+        relays_sleeping = 1;
+    }
+}
+#endif
 
 static void atu_reset(void)
 {
@@ -572,12 +641,20 @@ static uint16_t read_button_press_ms(void)
 
 static void tune_command(void)
 {
+#if RELAY_SLEEP_TIMEOUT_SEC > 0UL
+    /* Перед включением передатчика возвращаем рабочее положение реле. */
+    relay_sleep_wake();
+#endif
     tx_request(1);
     delay_ms(250);
     tune();
     tx_request(0);
 
     SWR_fixed_old = SWR;
+#if RELAY_SLEEP_TIMEOUT_SEC > 0UL
+    /* После настройки начинаем отсчёт таймаута заново. */
+    relay_sleep_wake();
+#endif
 }
 
 static void button_task(void)
@@ -605,6 +682,12 @@ static void power_measure_cycle(void)
 
     for (peak_count = 0; peak_count < 120; peak_count++) {
         get_pwr();
+
+#if RELAY_SLEEP_TIMEOUT_SEC > 0UL
+        if (PWR >= min_for_start) relay_sleep_wake();
+        else relay_sleep_check();
+#endif
+
         if (PWR > peak_power) {
             peak_power = PWR;
             swr_fixed = SWR;
