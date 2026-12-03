@@ -3,7 +3,6 @@
 #endif
 
 #include <avr/io.h>
-#include <avr/eeprom.h>
 #include <avr/wdt.h>
 #include <util/delay.h>
 #include <stdint.h>
@@ -39,6 +38,7 @@
 #define MAX_POWER_FOR_START    0
 #define MAX_SWR_FOR_TUNE       0
 #define AUTO_DELTA             150
+#define AUTO_MODE              0  /* 0 — выкл., 1 — вкл. */
 
 /* Времена интерфейса одной кнопки */
 #define BUTTON_DEBOUNCE_MS     25U
@@ -62,7 +62,6 @@ static uint8_t step_cap = 0;
 static uint8_t step_ind = 0;
 static uint8_t L_mult = 2;
 static uint8_t C_mult = 2;
-static uint8_t Auto = 0;
 static uint8_t Soft_tune = 0;
 
 static int16_t SWR = 0;
@@ -556,31 +555,6 @@ static void tune(void)
     C_mult = (C_Q == 5) ? 1 : ((C_Q == 6) ? 2 : 4);
 }
 
-static void save_match(void)
-{
-    eeprom_update_byte((uint8_t *)(uintptr_t)255, cap);
-    eeprom_update_byte((uint8_t *)(uintptr_t)254, ind);
-    eeprom_update_byte((uint8_t *)(uintptr_t)253, SW);
-}
-
-static void load_match(void)
-{
-    uint8_t value;
-
-    value = eeprom_read_byte((const uint8_t *)(uintptr_t)255);
-    cap = (value <= 63) ? value : 0;
-
-    value = eeprom_read_byte((const uint8_t *)(uintptr_t)254);
-    ind = (value <= 63) ? value : 0;
-
-    value = eeprom_read_byte((const uint8_t *)(uintptr_t)253);
-    SW = (value <= 1) ? value : 0;
-
-    value = eeprom_read_byte((const uint8_t *)(uintptr_t)2);
-    Auto = (value == 1) ? 1 : 0;
-
-}
-
 static uint16_t read_button_press_ms(void)
 {
     uint16_t elapsed = 0;
@@ -604,7 +578,6 @@ static void tune_command(void)
     tx_request(0);
 
     SWR_fixed_old = SWR;
-    save_match();
 }
 
 static void button_task(void)
@@ -620,7 +593,6 @@ static void button_task(void)
         tune_command();
     } else {
         atu_reset();
-        save_match();
     }
 }
 
@@ -652,7 +624,7 @@ static void power_measure_cycle(void)
     if (Power < 10) swr_fixed = 0;
     lcd_swr(swr_fixed);
 
-    if (Auto &&
+    if (AUTO_MODE &&
         (swr_fixed >= Auto_delta) &&
         (((swr_fixed > SWR_fixed_old) && ((swr_fixed - SWR_fixed_old) > delta)) ||
          ((swr_fixed < SWR_fixed_old) && ((SWR_fixed_old - swr_fixed) > delta)) ||
@@ -664,7 +636,6 @@ static void power_measure_cycle(void)
 int main(void)
 {
     board_init();
-    load_match();
 
     set_ind(ind);
     set_cap(cap);
