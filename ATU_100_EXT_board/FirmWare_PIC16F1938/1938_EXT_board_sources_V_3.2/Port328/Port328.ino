@@ -30,7 +30,6 @@ static uint8_t SW_mem = 0;
 static int16_t SWR = 0;
 static int16_t PWR = 0;
 static int16_t P_max = 0;
-static int16_t swr_a = 0;
 static int16_t Power = 0;
 static int16_t SWR_fixed_old = 0;
 static uint8_t p_cnt = 0;
@@ -186,8 +185,7 @@ static void get_pwr(void)
 
     p = p * K_MULT / 1000.0f;
     p = p / 1.414f;
-    if (POWER_HIGH) p = p * p / 50.0f;
-    else p = p * p / 5.0f;
+    p = p * p / 5.0f;
     p += 0.5f;
 
     if (p > 32767.0f) PWR = 32767;
@@ -506,7 +504,6 @@ static void tune(void)
     atu_reset();
     delay_ms(50);
     get_swr();
-    swr_a = SWR;
 
     if (SWR < 110) return;
     if ((max_swr > 110) && (SWR > max_swr)) return;
@@ -538,14 +535,11 @@ static void save_match(void)
     eeprom_update_byte((uint8_t *)(uintptr_t)255, cap);
     eeprom_update_byte((uint8_t *)(uintptr_t)254, ind);
     eeprom_update_byte((uint8_t *)(uintptr_t)253, SW);
-    eeprom_update_byte((uint8_t *)(uintptr_t)252, (uint8_t)(swr_a >> 8));
-    eeprom_update_byte((uint8_t *)(uintptr_t)251, (uint8_t)swr_a);
 }
 
 static void load_match(void)
 {
     uint8_t value;
-    uint16_t saved_swr;
 
     value = eeprom_read_byte((const uint8_t *)(uintptr_t)255);
     cap = (value <= 63) ? value : 0;
@@ -559,9 +553,6 @@ static void load_match(void)
     value = eeprom_read_byte((const uint8_t *)(uintptr_t)2);
     Auto = (value == 1) ? 1 : 0;
 
-    saved_swr = ((uint16_t)eeprom_read_byte((const uint8_t *)(uintptr_t)252) << 8) |
-                (uint16_t)eeprom_read_byte((const uint8_t *)(uintptr_t)251);
-    swr_a = (int16_t)saved_swr;
 }
 
 static void bypass_toggle(void)

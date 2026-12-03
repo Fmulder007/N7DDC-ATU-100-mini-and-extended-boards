@@ -25,7 +25,6 @@
 #define C_LINEAR               0
 
 /* Начальные параметры, требуют проверки на реальном тракте */
-#define POWER_HIGH             0
 #define D_CORRECTION           1
 #define K_MULT                 32
 #define MIN_POWER_FOR_START    10
