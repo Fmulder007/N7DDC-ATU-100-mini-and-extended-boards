@@ -33,11 +33,12 @@
 #define L_LINEAR               0
 #define C_LINEAR               0
 
+/* Пороговые уровни FWD на входе АЦП, в милливольтах */
+#define MIN_FWD_FOR_START_MV   25U
+#define MAX_FWD_FOR_START_MV   0U   /* 0 — отключить верхний порог */
+#define MIN_FWD_FOR_SWR_MV     25U
+
 /* Начальные параметры, требуют проверки на реальном тракте */
-#define D_CORRECTION           1
-#define K_MULT                 32
-#define MIN_POWER_FOR_START    10
-#define MAX_POWER_FOR_START    0
 #define MAX_SWR_FOR_TUNE       0
 #define AUTO_DELTA             150
 #define AUTO_MODE              0  /* 0 — выкл., 1 — вкл. */
@@ -91,13 +92,14 @@ static uint32_t relay_millis(void)
 #endif
 
 static int16_t SWR = 0;
-static int16_t PWR = 0;
+static uint16_t fwd_mv = 0;
 static int16_t SWR_fixed_old = 0;
 static uint8_t p_cnt = 0;
 
 static const int16_t Rel_Del = RELAY_DELAY_MS;
-static const int16_t min_for_start = MIN_POWER_FOR_START;
-static const int16_t max_for_start = MAX_POWER_FOR_START;
+static const uint16_t min_fwd_for_start_mv = MIN_FWD_FOR_START_MV;
+static const uint16_t max_fwd_for_start_mv = MAX_FWD_FOR_START_MV;
+static const uint16_t min_fwd_for_swr_mv = MIN_FWD_FOR_SWR_MV;
 static const int16_t max_swr = MAX_SWR_FOR_TUNE;
 static const int16_t Auto_delta = AUTO_DELTA;
 
@@ -238,33 +240,12 @@ static uint16_t get_forward(void)
     return adc_read_pic_scale(ADC_FWD_CHANNEL);
 }
 
-static uint16_t correction(uint16_t input)
-{
-    if (input <= 80) return 0;
-    if (input <= 171) input += 244;
-    else if (input <= 328) input += 254;
-    else if (input <= 582) input += 280;
-    else if (input <= 820) input += 297;
-    else if (input <= 1100) input += 310;
-    else if (input <= 2181) input += 430;
-    else if (input <= 3322) input += 484;
-    else if (input <= 4623) input += 530;
-    else if (input <= 5862) input += 648;
-    else if (input <= 7146) input += 743;
-    else if (input <= 8502) input += 800;
-    else if (input <= 10500) input += 840;
-    else input += 860;
-    return input;
-}
-
-static void get_pwr(void)
+static void measure_swr(void)
 {
     uint32_t forward = get_forward();
     uint32_t reverse = get_reverse();
-    float p;
 
-    if (D_CORRECTION) p = (float)correction((uint16_t)(forward * 3UL));
-    else p = (float)(forward * 3UL);
+    fwd_mv = (uint16_t)forward;
 
     if (reverse >= forward) forward = 999;
     else {
@@ -272,21 +253,13 @@ static void get_pwr(void)
         if (forward > 999UL) forward = 999UL;
     }
 
-    p = p * K_MULT / 1000.0f;
-    p = p / 1.414f;
-    p = p * p / 5.0f;
-    p += 0.5f;
-
-    if (p > 32767.0f) PWR = 32767;
-    else PWR = (int16_t)p;
-
     if (forward < 100UL) SWR = 999;
     else SWR = (int16_t)forward;
 }
 
 static void get_swr(void)
 {
-    get_pwr();
+    measure_swr();
     if (p_cnt != 100) {
         p_cnt++;
     } else {
@@ -294,11 +267,11 @@ static void get_swr(void)
         lcd_swr(SWR);
     }
 
-    while ((PWR < min_for_start) ||
-           ((PWR > max_for_start) && (max_for_start > 0))) {
+    while ((fwd_mv < min_fwd_for_start_mv) ||
+           ((fwd_mv > max_fwd_for_start_mv) && (max_fwd_for_start_mv > 0U))) {
         wdt_reset();
 
-        get_pwr();
+        measure_swr();
         if (p_cnt != 100) {
             p_cnt++;
         } else {
@@ -686,20 +659,20 @@ static void button_task(void)
 static void power_measure_cycle(void)
 {
     uint8_t peak_count;
-    int16_t peak_power = 0;
+    uint16_t peak_fwd_mv = 0;
     int16_t swr_fixed = 0;
     int16_t delta = Auto_delta - 100;
 
     for (peak_count = 0; peak_count < 120; peak_count++) {
-        get_pwr();
+        measure_swr();
 
 #if RELAY_SLEEP_TIMEOUT_SEC > 0UL
-        if (PWR >= min_for_start) relay_sleep_wake();
+        if (fwd_mv >= min_fwd_for_start_mv) relay_sleep_wake();
         else relay_sleep_check();
 #endif
 
-        if (PWR > peak_power) {
-            peak_power = PWR;
+        if (fwd_mv > peak_fwd_mv) {
+            peak_fwd_mv = fwd_mv;
             swr_fixed = SWR;
         }
         delay_ms(3);
@@ -710,10 +683,7 @@ static void power_measure_cycle(void)
         }
     }
 
-    if (peak_power >= 100)
-        peak_power = (int16_t)(((peak_power + 5) / 10) * 10);
-
-    if (peak_power < 10) swr_fixed = 0;
+    if (peak_fwd_mv < min_fwd_for_swr_mv) swr_fixed = 0;
     lcd_swr(swr_fixed);
 
     if (AUTO_MODE &&
