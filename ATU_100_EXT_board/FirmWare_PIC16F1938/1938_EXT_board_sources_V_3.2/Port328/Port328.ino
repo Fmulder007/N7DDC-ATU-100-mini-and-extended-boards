@@ -92,8 +92,6 @@ static uint32_t relay_millis(void)
 
 static int16_t SWR = 0;
 static int16_t PWR = 0;
-static int16_t P_max = 0;
-static int16_t Power = 0;
 static int16_t SWR_fixed_old = 0;
 static uint8_t p_cnt = 0;
 
@@ -237,11 +235,7 @@ static uint16_t get_reverse(void)
 
 static uint16_t get_forward(void)
 {
-    uint16_t raw = adc_read_raw(ADC_FWD_CHANNEL);
-    uint32_t scaled = ((uint32_t)raw * ADC_VCC_MV + 512UL) / 1024UL;
-
-    if (scaled > 65535UL) scaled = 65535UL;
-    return (uint16_t)scaled;
+    return adc_read_pic_scale(ADC_FWD_CHANNEL);
 }
 
 static uint16_t correction(uint16_t input)
@@ -290,22 +284,14 @@ static void get_pwr(void)
     else SWR = (int16_t)forward;
 }
 
-static void show_pwr(int16_t power, int16_t swr)
-{
-    Power = power;
-    lcd_swr(swr);
-}
-
 static void get_swr(void)
 {
     get_pwr();
     if (p_cnt != 100) {
         p_cnt++;
-        if (PWR > P_max) P_max = PWR;
     } else {
         p_cnt = 0;
-        show_pwr(P_max, SWR);
-        P_max = 0;
+        lcd_swr(SWR);
     }
 
     while ((PWR < min_for_start) ||
@@ -315,11 +301,9 @@ static void get_swr(void)
         get_pwr();
         if (p_cnt != 100) {
             p_cnt++;
-            if (PWR > P_max) P_max = PWR;
         } else {
             p_cnt = 0;
-            show_pwr(P_max, SWR);
-            P_max = 0;
+            lcd_swr(SWR);
         }
         delay_ms(1);
     }
@@ -615,7 +599,6 @@ static void sub_tune(void)
 static void tune(void)
 {
     p_cnt = 0;
-    P_max = 0;
 
     get_swr();
     if (SWR < 110) return;
@@ -730,8 +713,7 @@ static void power_measure_cycle(void)
     if (peak_power >= 100)
         peak_power = (int16_t)(((peak_power + 5) / 10) * 10);
 
-    Power = peak_power;
-    if (Power < 10) swr_fixed = 0;
+    if (peak_power < 10) swr_fixed = 0;
     lcd_swr(swr_fixed);
 
     if (AUTO_MODE &&
