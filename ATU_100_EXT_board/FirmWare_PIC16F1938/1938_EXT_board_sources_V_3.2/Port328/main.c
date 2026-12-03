@@ -545,6 +545,7 @@ static void save_match(void)
 static void load_match(void)
 {
     uint8_t value;
+    uint16_t saved_swr;
 
     value = eeprom_read_byte((const uint8_t *)(uintptr_t)255);
     cap = (value <= 63) ? value : 0;
@@ -558,8 +559,9 @@ static void load_match(void)
     value = eeprom_read_byte((const uint8_t *)(uintptr_t)2);
     Auto = (value == 1) ? 1 : 0;
 
-    swr_a = ((int16_t)eeprom_read_byte((const uint8_t *)(uintptr_t)252) << 8) |
-            eeprom_read_byte((const uint8_t *)(uintptr_t)251);
+    saved_swr = ((uint16_t)eeprom_read_byte((const uint8_t *)(uintptr_t)252) << 8) |
+                (uint16_t)eeprom_read_byte((const uint8_t *)(uintptr_t)251);
+    swr_a = (int16_t)saved_swr;
 }
 
 static void bypass_toggle(void)
@@ -610,6 +612,7 @@ static void tune_command(void)
     if (Bypas) bypass_toggle();
 
     tx_request(1);
+    delay_ms(250);
     tune();
     tx_request(0);
 
