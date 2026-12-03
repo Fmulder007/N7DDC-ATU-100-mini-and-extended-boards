@@ -139,6 +139,31 @@ static void lcd_swr(int16_t swr)
     else led_set(0, 1);
 }
 
+/* Короткий сигнал подтверждения уже распознанного нажатия кнопки. */
+static void button_feedback(uint8_t long_press)
+{
+    uint8_t green_before;
+    uint8_t red_before;
+
+#if LED_ACTIVE_LOW
+    green_before = (PORTB & LED_GREEN_BIT) == 0;
+    red_before = (PORTD & LED_RED_BIT) == 0;
+#else
+    green_before = (PORTB & LED_GREEN_BIT) != 0;
+    red_before = (PORTD & LED_RED_BIT) != 0;
+#endif
+
+    /* Короткая пауза делает вспышку заметной даже при таком же цвете КСВ. */
+    led_set(0, 0);
+    delay_ms(50);
+
+    if (long_press) led_set(0, 1);
+    else led_set(1, 0);
+
+    delay_ms(250);
+    led_set(green_before, red_before);
+}
+
 static void tx_request(uint8_t active)
 {
     if (active) {
@@ -667,8 +692,10 @@ static void button_task(void)
     if (press_ms == 0) return;
 
     if (press_ms >= BUTTON_LONG_MS) {
+        button_feedback(1);
         tune_command();
     } else {
+        button_feedback(0);
         atu_reset();
     }
 }
